@@ -324,8 +324,8 @@ when its entry is missing or was built for an incompatible core ABI. Creation ca
 called from several threads, and each call returns an independent model. To replace a
 running model, close and destroy the old model and create the new one.
 
-Named creation and family query share one resolver. An application that links module
-implementations into its executable can supply their descriptors once, before either
+Named creation and both queries share one resolver. An application that links module
+implementations into its executable can supply their descriptors once, before any
 named operation begins:
 
 ```cpp
@@ -343,6 +343,33 @@ GPU memory, initialize CUDA or create a context. It requires the settings that d
 the family; creation-only settings may be omitted, but supplied settings are still
 validated. Query success does not promise that creation or preparation will succeed.
 A module must provide query and model families from one declaration.
+
+ABI 3.3 also exposes fixed module settings through
+`pixtreme_infer_option_definitions_query_by_name(name, &definitions, &error)`.
+Read its borrowed descriptor with `pixtreme_infer_option_definitions_get_desc` and
+release the owned result with `pixtreme_infer_option_definitions_destroy`.
+C++ uses `OptionDefinitions::query_by_name(name)` and `desc()`; Python uses
+`pixtreme.infer.query_option_definitions(name)`, returning an immutable tuple of
+`OptionDefinition` values. A NULL descriptor (Python `None`) means no definition;
+a non-NULL descriptor with zero items (Python `()`) is a defined empty table.
+The callback `query_options` returns static storage without settings, allocation,
+file access, backend (inference runtime SDK) initialization or CUDA work. The OS
+loader loads the entry's shared-library dependencies just as it does for named
+creation and family queries. Core copies the table into independent owned storage,
+using the same resolver as creation and family queries. Old ABI 3.2
+entries or NULL callbacks return `INCOMPATIBLE_ABI` for this query alone.
+Definitions include names/prefixes, types, units, required flags, fixed/derived/owner
+default handling, bounds, enum values and descriptions. Modules use one declaration
+for table-expressed creation rules. Modules also check conditions outside the table,
+such as coupled settings and checkpoint contents: satisfying the table does not
+guarantee creation. `verification.verify_option_definitions(name, valid_options)`
+checks accepted boundaries, enum values, both boolean values and permitted empty
+strings, and rejects missing required settings, forbidden empty strings and values
+outside enums/bounds. Family-only required settings are checked by family query.
+Only an invalid-argument diagnostic identifying the tested key proves rejection;
+unrelated, unidentified, backend and ABI failures leave the item unverified.
+Omitted fixed defaults may be checked for acceptance, but the meaning of fixed
+defaults remains unverified because these operations cannot observe it.
 
 List acceptance is atomic and ordered against the first named operation on every
 thread, including a failed operation. Invalid descriptors, absent/invalid names and
