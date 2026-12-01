@@ -12,7 +12,7 @@ maintained and distributed separately as architecture distributions.
 
 ## Capabilities
 
-The base dependency is `pixtreme>=2.35.0`. Optional capabilities are separated by extra:
+The base dependency is `pixtreme>=2.38.0`. Optional capabilities are separated by extra:
 
 - `verify`: device telemetry for the shared verification tools.
 
@@ -23,6 +23,14 @@ dependencies.
 Core-only installation exposes the shared contracts and gives an actionable error when a
 known architecture distribution is absent. The core does not eagerly import architecture
 implementations.
+
+## Windows Python usage
+
+On Windows, before using a shared-library module by name from Python, import that
+module's Python package (for example, `import pixtreme.infer.cda_vsr`).
+The package registers the DLL directories of the module and its dependencies. In a
+process where they are not registered, named creation and queries can fail with an
+entry-library loading error (`entry library ... could not be loaded`).
 
 ## Development
 
@@ -72,7 +80,7 @@ cd ..
 Dependency preparation runs before CMake and stops on failure. Test builds use only
 prepared recipes and binaries. To select another compiler, pass `--host-profile` and
 `--build-profile`; the defaults are `linux-gcc-toolset-13` on Linux and
-`windows-msvc194` on Windows (Windows builds remain unverified). On Windows use cmd
+`windows-msvc194` on Windows. On Windows use cmd
 and `call build\cpp\conanbuild.bat` instead of sourcing the shell script.
 Use `CONAN_HOME` to choose the Conan home, or `--cache <absolute path>` to choose only
 the package storage; use the same values when preparing and building tests.
@@ -363,13 +371,16 @@ default handling, bounds, enum values and descriptions. Modules use one declarat
 for table-expressed creation rules. Modules also check conditions outside the table,
 such as coupled settings and checkpoint contents: satisfying the table does not
 guarantee creation. `verification.verify_option_definitions(name, valid_options)`
-checks accepted boundaries, enum values, both boolean values and permitted empty
-strings, and rejects missing required settings, forbidden empty strings and values
-outside enums/bounds. Family-only required settings are checked by family query.
-Only an invalid-argument diagnostic identifying the tested key proves rejection;
-unrelated, unidentified, backend and ABI failures leave the item unverified.
-Omitted fixed defaults may be checked for acceptance, but the meaning of fixed
-defaults remains unverified because these operations cannot observe it.
+tries table-permitted inputs (included boundaries, enum values, both boolean values,
+permitted empty strings, omission of settings with fixed defaults) and table-forbidden
+inputs (missing required settings, forbidden empty strings and values outside
+enums/bounds). Family-only required settings are checked by family query. Accepting a
+table-forbidden input is a mismatch. Only an invalid-argument diagnostic identifying
+the tested key proves the rejection of a table-forbidden input; rejecting a
+table-permitted input leaves the item unverified, because the table alone cannot
+identify the reason. Unrelated, unidentified, backend and ABI failures also leave the
+item unverified. The meaning of fixed defaults remains unverified because these
+operations cannot observe it.
 
 List acceptance is atomic and ordered against the first named operation on every
 thread, including a failed operation. Invalid descriptors, absent/invalid names and
@@ -444,8 +455,8 @@ const pixtreme_infer_module_entry_t *pixtreme_infer_module_entry(void) noexcept 
 
 The core's static table of published module names and distributions (`spanv2`,
 `cda_vsr`) only guides installation; an unlisted name is created when its entry library
-is installed. `pixtreme_infer_module_distribution` reads the table. Creation by name is
-implemented for the Linux wheel layout.
+is installed. `pixtreme_infer_module_distribution` reads the table. Creation by name
+works with the Linux and Windows wheel layouts; on Windows, see Windows Python usage.
 
 ## Binding an architecture module
 
