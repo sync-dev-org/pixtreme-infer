@@ -12,7 +12,7 @@ maintained and distributed separately as architecture distributions.
 
 ## Capabilities
 
-The base dependency is `pixtreme>=2.40.0`. Optional capabilities are separated by extra:
+The base dependency is `pixtreme>=3.2.1`. Optional capabilities are separated by extra:
 
 - `verify`: device telemetry for the shared verification tools.
 
@@ -84,27 +84,44 @@ prepared recipes and binaries. To select another compiler, pass `--host-profile`
 and `call build\cpp\conanbuild.bat` instead of sourcing the shell script.
 Use `CONAN_HOME` to choose the Conan home, or `--cache <absolute path>` to choose only
 the package storage; use the same values when preparing and building tests.
+Reuse the host's default Conan home and storage for normal development. Keep that
+dependency cache when removing a completed build directory. Jobs that require
+isolation restore the pinned binary generation into their own new home and storage.
 
 Python build hooks use this same preparation, apply its complete build environment,
 and pass a private toolchain and build directory to scikit-build-core. They do not
 write C++ user presets. An sdist carries the locked shared recipe copies so its build
-needs no `gh` login. For a manylinux release wheel set
-`PIXTREME_INFER_CONAN_RELEASE=1`, which selects `linux-gcc-toolset-14` and builds the
-library dependencies in the image while requiring CMake and Ninja binaries.
+needs no `gh` login during the build. Before a release build, an authenticated host
+process runs `python cpp/conan/prepare.py --release --no-presets --output <preparation>`
+with a job-private absolute `CONAN_HOME` and `PIXTREME_INFER_CONAN_CACHE`. The script
+restores the binary generation pinned in `cpp/conan/releases.json`, checks the catalog
+digest and complete environment declarations, and installs only missing dependencies.
+ConanCenter supplies recipes only; CMake and Ninja must be restored rather than built.
+The same preparation supports Windows and its `prepare-tests.py --release`, including Catch2.
+
+The manylinux image is also pinned in `releases.json`. Mount the job home, storage and
+source at the same absolute paths in that image. Run its credential-free wheel build
+with `PIXTREME_INFER_CONAN_RELEASE=1` and `PIXTREME_INFER_CONAN_OFFLINE=1`; the Linux
+release profile is `linux-gcc-toolset-14`. Keep local Git available for checkout builds so setuptools-scm can read the tags.
+Disable Git's system/global configuration and interactive authentication, and include a
+job-specific config with empty `credential.helper` and `core.askPass` values through
+process-level `GIT_CONFIG_COUNT` / `include.path`. Do not pass gh authentication to the build. Prepare an unpacked sdist in a separate new
+home using that sdist's script and bundled recipes, then build offline without `gh`
+or Git credentials. Keep the preparation's `binary-restore.json`, catalog and baseline
+with the image/profile/lock, wheel hashes and verification results.
 `PIXTREME_INFER_CONAN_PROFILE` and `PIXTREME_INFER_CONAN_BUILD_PROFILE` override the
 profiles, and `PIXTREME_INFER_CONAN_CACHE` selects an absolute package storage path.
-Use a writable `CONAN_HOME` and package storage under the container's build directory.
+Use writable job directories and remove them after collecting the records.
 
 No step compiles pixtreme: its Conan package unpacks the prebuilt SDK of the Release. The
-wheel never contains pixtreme: its library needs `libpixtreme.so.2` and finds it in the
+wheel never contains pixtreme: its library needs `libpixtreme.so.3` and finds it in the
 installed `pixtreme` distribution, which must be at least the version whose SDK the build used.
 
-The wheel includes the nanobind extension, C interface, header-only C++ wrapper and
-nanobind adapter, CMake package and shared
-library under `pixtreme/infer/`. Module builds find the CMake package with
+The wheel includes the nanobind extension, C interface, header-only C++ wrapper,
+CMake package and shared library under `pixtreme/infer/`. Module builds find the CMake package with
 `pixtreme.infer.get_cmake_dir()` and link `pixtreme_infer::pixtreme_infer`. The SDK
 uses the shared library supplied by the installed `pixtreme` distribution. The wheel
-contains one shared library, `libpixtreme_infer.so.3`. Importing
+contains one shared library, `libpixtreme_infer.so.4`. Importing
 `pixtreme.infer` loads its extension and shared library without initializing CUDA.
 
 A native consumer declares the SDK dependency in its `CMakeLists.txt`:
@@ -138,7 +155,7 @@ Release of each version tag holds the same wheel, the C and C++ SDK archive, and
 
 C and C++ consumers take the core SDK as a Conan 2 shared-library package. The public
 `pixtreme-infer-sdk-X.Y.Z-manylinux_2_28_x86_64.tar.gz` archive contains
-`libpixtreme_infer.so.3`, the C interface, the header-only C++ wrapper and nanobind adapter,
+`libpixtreme_infer.so.4`, the C interface, the header-only C++ wrapper,
 the CMake package, license files and `sdk.json`. Library, header and CMake bytes match the wheel.
 
 Take both shared recipes from
@@ -177,13 +194,13 @@ source build/conanrun.sh
 home. `--build=missing` only unpacks the two prebuilt SDK archives; neither recipe compiles
 anything. Run the consumer in Conan's run environment (`build/conanrun.sh`, or the
 `VirtualRunEnv` generator), which puts both packages' library directories on the loader path.
-The core library is the same file as in the wheel and searches for `libpixtreme.so.2` only in
+The core library is the same file as in the wheel and searches for `libpixtreme.so.3` only in
 the wheel layout, so a consumer that calls only the core API does not find pixtreme without
 that environment.
 The consumer's `CMakeLists.txt` reads the configuration generated by `CMakeDeps`:
 `find_package(pixtreme_infer CONFIG REQUIRED)` and link `pixtreme_infer::pixtreme_infer`,
 which also links `pixtreme::pixtreme`. One process loads only one pixtreme library: do not
-load the wheel's `libpixtreme.so.2` and the Conan package's in the same process.
+load the wheel's `libpixtreme.so.3` and the Conan package's in the same process.
 
 To embed the core in a native library or application, build it from source with
 `BUILD_SHARED_LIBS=OFF`. The default is ON; each build and installation contains one
@@ -217,10 +234,10 @@ Conan recipe builds the static core only from source (`from_source=True` with
 
 ## Native inference lifecycle
 
-Architecture implementations derive from `pixtreme::infer::StatelessInference` or
-`TemporalInference` in `<pixtreme/infer/core.hpp>`. A constructor inspects the artifact
+Architecture implementations that use common IO derive from `pixtreme::infer::CoreIoStatelessInference` or
+`CoreIoTemporalInference` in `<pixtreme/infer/core.hpp>`. A constructor inspects the artifact
 and publishes its contract without initializing CUDA or allocating GPU memory.
-`prepare(device=0, stream=0)` rechecks that contract and acquires backend resources.
+`prepare(device=None, stream=None)` rechecks that contract and acquires backend resources.
 Inference accepts one `pixtreme.core.Frame`, named `pixtreme.NDArray` parameters, an optional
 `reset` for temporal inference, and an explicit `stream` handle. Omitting the stream
 uses the legacy default stream. Calls before preparation, after a failed preparation,
@@ -232,17 +249,19 @@ and closes it on exit. For an explicit stream, prepare before entering the conte
 ```python
 import pixtreme as px
 
-stream = px.core.Stream(device=0, non_blocking=True)
-stream_handle = stream.ptr
-model = ModuleModel(artifact, precision="fp16", input_hw=(height, width), use_cuda_graph=True)
-model.prepare(device=0, stream=stream_handle)
+stream = px.cuda.stream_create(device="cuda:0", non_blocking=True)
+model = px.infer.create_model("spanv2", {
+    "weights": artifact, "precision": "fp16", "input_height": str(height),
+    "input_width": str(width), "use_cuda_graph": "true",
+})
+model.prepare(device="cuda:0", stream=stream)
 with model:
-    result = model(frame, stream=stream_handle, **gpu_parameters)
+    result = model(frame, stream=stream, **gpu_parameters)
     stream.synchronize()
 ```
 
-`ModuleModel` is the class supplied by an architecture distribution. Its constructor
-owns its artifact settings; core has no query/open factory. `model.contract` is an
+The architecture descriptor supplies the contract for those settings through the
+core named API. `model.contract` is an
 immutable copy of the C instance contract, including precision, fixed input shape,
 scale, CUDA Graph selection, and temporal state bytes where applicable.
 
@@ -400,7 +419,7 @@ A module distribution makes itself available by name with one entry library:
 
 - File: `pixtreme/infer/<name>/lib/libpixtreme_infer_<name>_entry.so` in the wheel. The
   core derives the path from the directory that contains its own `lib/` directory (the
-  directory of `pixtreme/infer/lib/libpixtreme_infer.so.3`), without scanning
+  directory of `pixtreme/infer/lib/libpixtreme_infer.so.4`), without scanning
   directories, reading environment variables or reading registration files. The file name carries no module ABI version: the entry library
   depends on the module's own shared library (`NEEDED`, with RUNPATH `$ORIGIN`), so both
   the Python binding and creation by name use the same loaded module library.
@@ -458,42 +477,18 @@ The core's static table of published module names and distributions (`spanv2`,
 is installed. `pixtreme_infer_module_distribution` reads the table. Creation by name
 works with the Linux and Windows wheel layouts; on Windows, see Windows Python usage.
 
-## Binding an architecture module
+## Architecture descriptors and Python models
 
-The public `<pixtreme/infer/nanobind.h>` adapter binds a consumer-side class derived
-from `pixtreme::infer::Model`. That consumer owns the C model handle. Construct the
-implementation with `make_model_handle<Implementation>(...)`, which transfers ownership
-to core; never bind the same implementation object as a second owning Python object.
-For example, after defining the architecture's consumer class and constructor:
+An architecture module supplies its C descriptor and callbacks through
+`<pixtreme/infer/module.h>` or `<pixtreme/infer/module.hpp>`. Python callers use
+`pixtreme.infer.create_model(name, options)`, `query_family`, and
+`query_option_definitions`. Core's common Python adapter constructs the typed
+contracts and owns each native model through its low-level binding.
 
-```cpp
-#include <pixtreme/infer/nanobind.h>
-
-namespace my_architecture {
-class Model : public pixtreme::infer::Model { /* ... */ };
-}
-
-NB_MODULE(_native, module) {
-    nanobind::class_<my_architecture::Model> model(module, "Model");
-    model.def(nanobind::init<ModuleSettings>());
-    pixtreme::infer::python::bind_model(model);
-}
-```
-
-Several architecture modules can be loaded in one Python process. nanobind matches
-bound types across extensions by their C++ type name, so every C++ type a module binds
-with `nanobind::class_` must have a name no other module uses: declare it in a namespace
-named after the architecture, not in an anonymous namespace (an anonymous-namespace
-`Model` has the same type name in every extension). Alternatively, give each extension
-its own nanobind domain with `nanobind_add_module(... NB_DOMAIN <name> ...)`.
-
-The adapter uses the header-only C++ wrapper and public Python contract value types. Module
-and core extensions may use different nanobind domains; Python inheritance from a
-core class is not required. Frame arguments and owning results use pixtreme's public
-`<pixtreme/nanobind.h>` type casters. Module constructors can use the adapter's
-`pixtreme::infer::python::call` helper to apply the same error mapping: invalid arguments
-become `ValueError`, invalid lifecycle states and backend failures become `RuntimeError`,
-and allocation failures become `MemoryError`.
+Extensions that expose other native operations use pixtreme's public
+`<pixtreme/nanobind.h>` conversions for Frame, NDArray, Device, and Stream.
+The core's public C++ `Model` and `make_model_handle` remain available to native
+consumers and implementations.
 
 `pixtreme::infer::Family::create(desc)` owns a standalone family and copies the input
 declaration, strings, and arrays through the C interface. `Family` is move-only;
@@ -501,14 +496,14 @@ moving transfers ownership, and destruction or move assignment releases the prev
 owned family. `Family::desc()` borrows its declaration and nested storage until that
 family is destroyed or replaced. `pixtreme::infer::family_desc(model.contract().family)`
 borrows a model's family declaration until the model is destroyed; closing the model
-does not end that borrow. Never destroy a borrowed family. The adapter copies borrowed
+does not end that borrow. Never destroy a borrowed family. The common Python adapter copies borrowed
 declarations into Python values while their owner is alive.
 
 ## Native CUDA Graphs and verification
 
 The constructor's `use_cuda_graph` selects core's C++ graph implementation. Graph
 preparation requires an explicit stream created with `cudaStreamNonBlocking`
-(`px.core.Stream(non_blocking=True)` in Python) and rejects other streams before
+(`px.cuda.stream_create(non_blocking=True)` in Python) and rejects other streams before
 recording any graph, so work on the legacy default stream elsewhere does not disturb the
 capture. Core orders graph capture against module preparation, `close()` and the
 close performed by prepared destruction across all threads in the process. These
@@ -521,9 +516,9 @@ destruction, and callers must not hold locks those callbacks need during lifecyc
 calls. A callback can use another instance's lifecycle operations on the same thread.
 While a model prepares, no thread may synchronize the whole device outside core's
 lifecycle operations, because that invalidates the capture. Core does not order
-captures or backend resource operations performed outside core. The module owns its
-fixed GPU storage and supplies allocation-free backend enqueue hooks, route selection,
-and temporal reset.
+captures or backend resource operations performed outside core. Core owns the fixed Frame and NDArray storage and borrows it to the module
+through the IO view. The module owns backend history, supplies allocation-free backend
+operations, and selects routes and temporal resets.
 Core warms up and captures every route during preparation, restores initial state,
 and releases partial resources if preparation fails. Preparation consumes no requests.
 
@@ -542,8 +537,8 @@ handoff. Finish pending work before closing backend resources.
 Graph outputs allocate their pixels on the inference stream passed to `prepare`.
 Keep that stream alive until the last reference to every returned Frame, shallow
 clone, and exported DLPack view has been released, including after the model is
-closed. Prefer a stream owned by pixtreme (`px.core.Stream`) and pass its numeric
-`stream.ptr` handle, as in the example above. Pixtreme retains this allocation
+closed. Prefer a stream created by `px.cuda.stream_create` and pass the Stream object,
+as in the example above. Pixtreme retains this allocation
 stream for the output pixels, so its Python object can be released earlier.
 For an external stream, such as one created by CuPy, the caller must keep the
 stream alive through those final references.
