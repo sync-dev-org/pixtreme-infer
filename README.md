@@ -14,7 +14,10 @@ maintained and distributed separately as architecture distributions.
 
 The base dependency is `pixtreme>=3.2.1`. Optional capabilities are separated by extra:
 
-- `verify`: device telemetry for the shared verification tools.
+- `verify`: device telemetry (`nvidia-ml-py`) and RGB comparison (NumPy) for the shared
+  verification tools. Install with `python -m pip install 'pixtreme-infer[verify]'`
+  before using these operations. Other verification operations and comparison summaries
+  can be used without these optional packages.
 
 The core does not depend on TensorRT or torch. Architecture distributions build and run
 TensorRT engines through tensoracle and declare TensorRT and tensoracle as their own
@@ -55,7 +58,8 @@ that wheel, so run the first two commands again after `uv sync` and after changi
 Python or C++ source, and pass `--no-sync` to `uv run`.
 
 The C++ build takes its C and C++ dependencies from Conan with the recipe and lock in `cpp/`,
-including pixtreme's prebuilt C and C++ SDK and shared library and the CUDA runtime.
+including pixtreme's prebuilt C and C++ SDK and shared library, the CUDA runtime,
+and nlohmann_json for the private manifest reader. The installed SDK requires no JSON library.
 The preparation script fetches missing recipes from the private
 `sync-dev-org/conan-recipes` Release using the host's `gh` login, verifies the archive
 and locked revisions, and obtains pixtreme's SDK from its public Release. It also
@@ -276,7 +280,10 @@ staging helper writes name/NDArray destinations, the output helper reads a
 three-dimensional HWC NDArray, and a graph declaration lists its routes only. A module
 chooses how its backend reads that storage; `pixtreme_ndarray_borrow` describes
 module-allocated memory without copying it.
-The C ABI is 3.2; modules built against ABI 2 or earlier must be rebuilt for SONAME 3.
+The core C ABI is 4.1. Its shared library is `libpixtreme_infer.so.4` on Linux and
+`pixtreme_infer-4.dll` on Windows. Module entries must declare ABI major 4 and a
+minor no newer than 1. Entries built for major 3 or earlier are rejected before
+any module callback runs and must be rebuilt against the current core SDK.
 Preparation, inference, `close()` and destruction run on the prepared device: core makes
 it current for the call and returns with the calling thread's current CUDA device and
 context unchanged, on success and on failure. A thread whose current device differs can
@@ -300,10 +307,10 @@ inputs or temporal state. Family queries and model contracts retain the module's
 declarations. All other input checks still apply, and other channel sequences and
 families retain their declared behavior.
 
-The native class interface requires architecture modules built for core 0.18 or later.
-Older modules exposing query/open factories are incompatible. Build modules against the
-pixtreme headers of the installed pixtreme: pixtreme 2.14 rejects code built with headers
-older than its C ABI 2.54. The core's
+Architecture modules provide the core's descriptors and callbacks; the common core
+adapter supplies Python model objects. Build modules against the core SDK and
+pixtreme headers compatible with the pixtreme loaded by the process. Core requires
+pixtreme 3.2.1 or later and checks its ABI compatibility at runtime. The core's
 architecture table includes `spanv2` and `cda_vsr`; it does not recommend the older
 `span` distribution.
 
@@ -311,7 +318,8 @@ architecture table includes `spanv2` and `cda_vsr`; it does not recommend the ol
 
 C and C++ consumers can create a module's model from the module name and name/value
 string options, without linking the module. The result is an ordinary model handle:
-prepare, run, close and destroy it as above. Python keeps the module classes.
+prepare, run, close and destroy it as above. Python uses
+`pixtreme.infer.create_model(name, options)`.
 
 ```c
 pixtreme_infer_option_t weights = PIXTREME_INFER_OPTION_INIT, precision = PIXTREME_INFER_OPTION_INIT;
@@ -371,7 +379,7 @@ the family; creation-only settings may be omitted, but supplied settings are sti
 validated. Query success does not promise that creation or preparation will succeed.
 A module must provide query and model families from one declaration.
 
-ABI 3.3 also exposes fixed module settings through
+Core exposes fixed module settings through
 `pixtreme_infer_option_definitions_query_by_name(name, &definitions, &error)`.
 Read its borrowed descriptor with `pixtreme_infer_option_definitions_get_desc` and
 release the owned result with `pixtreme_infer_option_definitions_destroy`.
@@ -383,8 +391,10 @@ The callback `query_options` returns static storage without settings, allocation
 file access, backend (inference runtime SDK) initialization or CUDA work. The OS
 loader loads the entry's shared-library dependencies just as it does for named
 creation and family queries. Core copies the table into independent owned storage,
-using the same resolver as creation and family queries. Old ABI 3.2
-entries or NULL callbacks return `INCOMPATIBLE_ABI` for this query alone.
+using the same resolver as creation and family queries. For an entry with a
+compatible core ABI, a missing or NULL `query_options` callback makes only this
+query return `INCOMPATIBLE_ABI`. Entries with a different ABI major are rejected
+before any module callback runs.
 Definitions include names/prefixes, types, units, required flags, fixed/derived/owner
 default handling, bounds, enum values and descriptions. Modules use one declaration
 for table-expressed creation rules. Modules also check conditions outside the table,
@@ -428,11 +438,11 @@ A module distribution makes itself available by name with one entry library:
   It returns a descriptor with static storage and does no CUDA, file or allocation work.
 - ABI: the descriptor carries the core ABI the module was built against
   (`PIXTREME_INFER_MODULE_ENTRY_INIT` fills `PIXTREME_INFER_ABI_MAJOR` and `_MINOR`) and
-  the module's creation function. ABI 3.2 appends the module name and a
+  the module's creation function. The descriptor includes the module name and a
   `query_family` callback with the same options and an owned-family output. The core
   calls callbacks only when the majors are equal and the module's minor is not newer
-  than the core's. Short older descriptors and entries without `query_family` still
-  support creation; query alone returns `INCOMPATIBLE_ABI`. Linked implementations
+  than the core's. For a compatible entry without `query_family`, creation remains
+  available and family queries return `INCOMPATIBLE_ABI`. Linked implementations
   expose `pixtreme_infer_module_entry_<module>` with C linkage and return the same
   descriptor shape. The application cannot assign a different name to an entry.
 - Lifetime: the core opens each name's entry library once per process and never closes
@@ -560,6 +570,7 @@ GPU through `CUDA_VISIBLE_DEVICES`.
 
 The core distribution `pixtreme-infer` is licensed under the MIT License; see
 [LICENSE](LICENSE). The wheel also includes nanobind (BSD-3-Clause), robin-map (MIT),
+nlohmann_json (MIT) with Hedley (CC0-1.0),
 and a CUDA runtime license notice in `dist-info/licenses/`. Architecture distributions are separate distributions, each with its own
 license. The core license does not apply to them, and installing one does not change the core
 license.
