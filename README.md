@@ -12,10 +12,10 @@ maintained and distributed separately as architecture distributions.
 
 ## Capabilities
 
-The base dependency is `pixtreme>=3.2.1`. Optional capabilities are separated by extra:
+The base dependency is `pixtreme>=3.3.0`. Optional capabilities are separated by extra:
 
 - `verify`: device telemetry (`nvidia-ml-py`) and RGB comparison (NumPy) for the shared
-  verification tools. Install with `python -m pip install 'pixtreme-infer[verify]'`
+  verification tools. Install with `python -m pip install "pixtreme-infer[verify]"`
   before using these operations. Other verification operations and comparison summaries
   can be used without these optional packages.
 
@@ -60,10 +60,10 @@ Python or C++ source, and pass `--no-sync` to `uv run`.
 The C++ build takes its C and C++ dependencies from Conan with the recipe and lock in `cpp/`,
 including pixtreme's prebuilt C and C++ SDK and shared library, the CUDA runtime,
 and nlohmann_json for the private manifest reader. The installed SDK requires no JSON library.
-The preparation script fetches missing recipes from the private
+ashiba fetches missing recipes from the private
 `sync-dev-org/conan-recipes` Release using the host's `gh` login, verifies the archive
 and locked revisions, and obtains pixtreme's SDK from its public Release. It also
-obtains CMake and Ninja binaries from ConanCenter; their versions are declared once
+uses prepared or restored CMake and Ninja binaries; their versions are declared once
 in `cpp/conan/profiles/tools`. The host needs Python 3.12 or newer, the compiler and
 the Conan CLI version pinned in `python/pyproject.toml`.
 
@@ -71,8 +71,9 @@ Build and test the standalone SDK from the repository root:
 
 ```console
 uv tool install conan==2.34.0
-python3 cpp/conan/prepare-tests.py --output build/conan-tests
-python3 cpp/conan/prepare.py --output build/cpp --tests --offline
+uv tool install ashiba==0.4.0
+ashiba prepare python --purpose test --release --stage all --baseline "$PWD/cpp/conan/baselines/manylinux_2_28.json" --conan-home "$HOME/.conan2" --output "$PWD/build/conan-tests"
+ashiba prepare python --purpose cpp --conan-home "$HOME/.conan2" --output "$PWD/build/cpp" --offline --stage install
 . ./build/cpp/conanbuild.sh
 cd cpp
 cmake --preset conan-release
@@ -83,10 +84,11 @@ cd ..
 
 Dependency preparation runs before CMake and stops on failure. Test builds use only
 prepared recipes and binaries. To select another compiler, pass `--host-profile` and
-`--build-profile`; the defaults are `linux-gcc-toolset-13` on Linux and
-`windows-msvc194` on Windows. On Windows use cmd
+`--build-profile`; the host profiles include the compiler base and `tools` in that order. Use
+`linux-gcc-toolset-13-host` / `linux-gcc-toolset-13` on Linux and
+`windows-msvc194-host` / `windows-msvc194` with `--baseline cpp/conan/baselines/windows-msvc194.json` on Windows. On Windows use cmd
 and `call build\cpp\conanbuild.bat` instead of sourcing the shell script.
-Use `CONAN_HOME` to choose the Conan home, or `--cache <absolute path>` to choose only
+Use `CONAN_HOME` to choose the Conan home, or `--package-storage <absolute path>` to choose only
 the package storage; use the same values when preparing and building tests.
 Reuse the host's default Conan home and storage for normal development. Keep that
 dependency cache when removing a completed build directory. Jobs that require
@@ -96,25 +98,41 @@ Python build hooks use this same preparation, apply its complete build environme
 and pass a private toolchain and build directory to scikit-build-core. They do not
 write C++ user presets. An sdist carries the locked shared recipe copies so its build
 needs no `gh` login during the build. Before a release build, an authenticated host
-process runs `python cpp/conan/prepare.py --release --no-presets --output <preparation>`
-with a job-private absolute `CONAN_HOME` and `PIXTREME_INFER_CONAN_CACHE`. The script
-restores the binary generation pinned in `cpp/conan/releases.json`, checks the catalog
-digest and complete environment declarations, and installs only missing dependencies.
-ConanCenter supplies recipes only; CMake and Ninja must be restored rather than built.
-The same preparation supports Windows and its `prepare-tests.py --release`, including Catch2.
+process prepares native dependencies with job-private absolute `CONAN_HOME` and
+`ASHIBA_PACKAGE_STORAGE` paths, an explicit host/build profile pair and `--baseline`.
+Development and Windows release preparation use
+`ashiba prepare python --purpose wheel --release --stage all`: restore binaries,
+then build and install missing regular dependencies on that host. Use purpose `test`
+for the native test dependencies, including Catch2. The offline build uses the same
+home and storage after preparation completes. CMake and Ninja must be cached or
+restored; preparation stops when their binaries are missing and does not build them
+from source.
 
-The manylinux image is also pinned in `releases.json`. Mount the job home, storage and
-source at the same absolute paths in that image. Run its credential-free wheel build
-with `PIXTREME_INFER_CONAN_RELEASE=1` and `PIXTREME_INFER_CONAN_OFFLINE=1`; the Linux
-release profile is `linux-gcc-toolset-14`. Keep local Git available for checkout builds so setuptools-scm can read the tags.
-Disable Git's system/global configuration and interactive authentication, and include a
-job-specific config with empty `credential.helper` and `core.askPass` values through
-process-level `GIT_CONFIG_COUNT` / `include.path`. Do not pass gh authentication to the build. Prepare an unpacked sdist in a separate new
-home using that sdist's script and bundled recipes, then build offline without `gh`
-or Git credentials. Keep the preparation's `binary-restore.json`, catalog and baseline
-with the image/profile/lock, wheel hashes and verification results.
-`PIXTREME_INFER_CONAN_PROFILE` and `PIXTREME_INFER_CONAN_BUILD_PROFILE` override the
-profiles, and `PIXTREME_INFER_CONAN_CACHE` selects an absolute package storage path.
+The recipe archive and digest are in `cpp/conan/shared-recipes.json`; the binary
+generation and importer commit are in `cpp/conan/binaries.json`. Accepted baseline
+records are in `cpp/conan/baselines/`. The explicit `remotes = ["conancenter"]` in
+`[tool.ashiba]` limits online graph, restore and install queries to ConanCenter. The Linux release uses the manylinux image and
+digest declared in the development procedure, with
+`linux-gcc-toolset-14-host` / `linux-gcc-toolset-14` profiles. Its authenticated host
+runs `--release --stage fetch`, which checks that CMake and Ninja binaries are
+cached before succeeding. Mount the job home, storage, source and preparation
+output at the same absolute paths in the image. Inside the image, run
+`ashiba prepare python --purpose wheel --release --stage install` with the same
+inputs and baseline to build missing regular dependencies with the image's compiler.
+That stage uses the exported recipes and restored binaries without authenticated
+retrieval. ConanCenter recipes and public source/SDK downloads remain available.
+After that install completes, build the wheel with `ASHIBA_MODE=offline` and
+`ASHIBA_STAGE=install`. The image and wheel frontend receive no Git or gh credentials.
+Keep local Git available for checkout builds so setuptools-scm can read the tags.
+Disable Git's system/global configuration and interactive authentication, and include
+a job-specific config with empty `credential.helper` and `core.askPass` values through
+process-level `GIT_CONFIG_COUNT` / `include.path`. Do not pass gh authentication to the
+build. Prepare an unpacked sdist in a separate new home using its declarations and
+`ashiba-recipes/` with the same platform-specific preparation stages, then build
+offline without Git credentials. Keep `restore.json`,
+baseline, image/profile/lock, wheel hashes and verification results together.
+`ASHIBA_HOST_PROFILE`, `ASHIBA_BUILD_PROFILE` and `ASHIBA_PACKAGE_STORAGE` select the
+profiles and storage for the preparation and build processes.
 Use writable job directories and remove them after collecting the records.
 
 No step compiles pixtreme: its Conan package unpacks the prebuilt SDK of the Release. The
@@ -211,8 +229,9 @@ To embed the core in a native library or application, build it from source with
 form of the core, and both forms use `pixtreme_infer::pixtreme_infer`:
 
 ```console
-python3 cpp/conan/prepare-tests.py --output build/conan-tests
-python3 cpp/conan/prepare.py --output build/static --tests --offline --no-presets
+uv tool install ashiba==0.4.0
+ashiba prepare python --purpose test --release --stage all --baseline "$PWD/cpp/conan/baselines/manylinux_2_28.json" --conan-home "$HOME/.conan2" --output "$PWD/build/conan-tests"
+ashiba prepare python --purpose test --conan-home "$HOME/.conan2" --output "$PWD/build/static" --offline --stage install
 . ./build/static/conanbuild.sh
 cmake -S cpp -B build/static -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/build/static/conan_toolchain.cmake" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
 cmake --build build/static
@@ -310,7 +329,7 @@ families retain their declared behavior.
 Architecture modules provide the core's descriptors and callbacks; the common core
 adapter supplies Python model objects. Build modules against the core SDK and
 pixtreme headers compatible with the pixtreme loaded by the process. Core requires
-pixtreme 3.2.1 or later and checks its ABI compatibility at runtime. The core's
+pixtreme 3.3.0 or later and checks its ABI compatibility at runtime. The core's
 architecture table includes `spanv2` and `cda_vsr`; it does not recommend the older
 `span` distribution.
 
