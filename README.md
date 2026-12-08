@@ -280,9 +280,9 @@ staging helper writes name/NDArray destinations, the output helper reads a
 three-dimensional HWC NDArray, and a graph declaration lists its routes only. A module
 chooses how its backend reads that storage; `pixtreme_ndarray_borrow` describes
 module-allocated memory without copying it.
-The core C ABI is 4.1. Its shared library is `libpixtreme_infer.so.4` on Linux and
+The core C ABI is 4.2. Its shared library is `libpixtreme_infer.so.4` on Linux and
 `pixtreme_infer-4.dll` on Windows. Module entries must declare ABI major 4 and a
-minor no newer than 1. Entries built for major 3 or earlier are rejected before
+minor no newer than 2. Entries built for major 3 or earlier are rejected before
 any module callback runs and must be rebuilt against the current core SDK.
 Preparation, inference, `close()` and destruction run on the prepared device: core makes
 it current for the call and returns with the calling thread's current CUDA device and
