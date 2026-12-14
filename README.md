@@ -12,7 +12,7 @@ maintained and distributed separately as architecture distributions.
 
 ## Capabilities
 
-The base dependency is `pixtreme>=3.3.0`. Optional capabilities are separated by extra:
+The base dependency is `pixtreme>=3.8.0`. Optional capabilities are separated by extra:
 
 - `verify`: device telemetry (`nvidia-ml-py`) and RGB comparison (NumPy) for the shared
   verification tools. Install with `python -m pip install "pixtreme-infer[verify]"`
@@ -64,14 +64,15 @@ ashiba fetches missing recipes from the private
 `sync-dev-org/conan-recipes` Release using the host's `gh` login, verifies the archive
 and locked revisions, and obtains pixtreme's SDK from its public Release. It also
 uses prepared or restored CMake and Ninja binaries; their versions are declared once
-in `cpp/conan/profiles/tools`. The host needs Python 3.12 or newer, the compiler and
-the Conan CLI version pinned in `python/pyproject.toml`.
+in `cpp/conan/profiles/tools`. The host needs Python 3.12 or newer, GCC 14 on Linux
+or Visual Studio 2022 with MSVC 19.44 on Windows, and the Conan CLI version pinned
+in `python/pyproject.toml`. The SDK builds with C++20.
 
 Build and test the standalone SDK from the repository root:
 
 ```console
 uv tool install conan==2.34.0
-uv tool install ashiba==0.4.0
+uv tool install ashiba==0.11.0
 ashiba prepare python --purpose test --release --stage all --baseline "$PWD/cpp/conan/baselines/manylinux_2_28.json" --conan-home "$HOME/.conan2" --output "$PWD/build/conan-tests"
 ashiba prepare python --purpose cpp --conan-home "$HOME/.conan2" --output "$PWD/build/cpp" --offline --stage install
 . ./build/cpp/conanbuild.sh
@@ -85,11 +86,16 @@ cd ..
 Dependency preparation runs before CMake and stops on failure. Test builds use only
 prepared recipes and binaries. To select another compiler, pass `--host-profile` and
 `--build-profile`; the host profiles include the compiler base and `tools` in that order. Use
-`linux-gcc-toolset-13-host` / `linux-gcc-toolset-13` on Linux and
-`windows-msvc194-host` / `windows-msvc194` with `--baseline cpp/conan/baselines/windows-msvc194.json` on Windows. On Windows use cmd
+`linux-gcc-14-host` / `linux-gcc-14` on Linux. That profile uses `gcc-14` and
+`g++-14` from `PATH`. To use GCC 14 from another installation, add the directory
+containing its `gcc-14` and `g++-14` to `PATH`.
+Use `windows-msvc194-host` / `windows-msvc194` with
+`--baseline cpp/conan/baselines/windows-msvc194.json` on Windows. On Windows use cmd
 and `call build\cpp\conanbuild.bat` instead of sourcing the shell script.
 Use `CONAN_HOME` to choose the Conan home, or `--package-storage <absolute path>` to choose only
-the package storage; use the same values when preparing and building tests.
+the package storage. When no storage path is provided, ashiba uses the selected
+Conan home's `core.cache:storage_path` or its `p/` directory. Use the same values
+when preparing and building tests.
 Reuse the host's default Conan home and storage for normal development. Keep that
 dependency cache when removing a completed build directory. Jobs that require
 isolation restore the pinned binary generation into their own new home and storage.
@@ -179,6 +185,7 @@ C and C++ consumers take the core SDK as a Conan 2 shared-library package. The p
 `pixtreme-infer-sdk-X.Y.Z-manylinux_2_28_x86_64.tar.gz` archive contains
 `libpixtreme_infer.so.4`, the C interface, the header-only C++ wrapper,
 the CMake package, license files and `sdk.json`. Library, header and CMake bytes match the wheel.
+Use C11 for C consumers and C++20 or later for C++ consumers.
 
 Take both shared recipes from
 [sync-dev-org/conan-recipes](https://github.com/sync-dev-org/conan-recipes#using-a-recipe),
@@ -229,7 +236,7 @@ To embed the core in a native library or application, build it from source with
 form of the core, and both forms use `pixtreme_infer::pixtreme_infer`:
 
 ```console
-uv tool install ashiba==0.4.0
+uv tool install ashiba==0.11.0
 ashiba prepare python --purpose test --release --stage all --baseline "$PWD/cpp/conan/baselines/manylinux_2_28.json" --conan-home "$HOME/.conan2" --output "$PWD/build/conan-tests"
 ashiba prepare python --purpose test --conan-home "$HOME/.conan2" --output "$PWD/build/static" --offline --stage install
 . ./build/static/conanbuild.sh
@@ -329,7 +336,7 @@ families retain their declared behavior.
 Architecture modules provide the core's descriptors and callbacks; the common core
 adapter supplies Python model objects. Build modules against the core SDK and
 pixtreme headers compatible with the pixtreme loaded by the process. Core requires
-pixtreme 3.3.0 or later and checks its ABI compatibility at runtime. The core's
+pixtreme 3.8.0 or later and checks its ABI compatibility at runtime. The core's
 architecture table includes `spanv2` and `cda_vsr`; it does not recommend the older
 `span` distribution.
 
