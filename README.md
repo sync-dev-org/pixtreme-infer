@@ -12,7 +12,7 @@ maintained and distributed separately as architecture distributions.
 
 ## Capabilities
 
-The base dependency is `pixtreme>=3.8.0`. Optional capabilities are separated by extra:
+The base dependency is `pixtreme>=3.11.2`. Optional capabilities are separated by extra:
 
 - `verify`: device telemetry (`nvidia-ml-py`) and RGB comparison (NumPy) for the shared
   verification tools. Install with `python -m pip install "pixtreme-infer[verify]"`
@@ -72,7 +72,7 @@ Build and test the standalone SDK from the repository root:
 
 ```console
 uv tool install conan==2.34.0
-uv tool install ashiba==0.11.0
+uv tool install ashiba==0.21.0
 ashiba prepare python --purpose test --release --stage all --baseline "$PWD/cpp/conan/baselines/manylinux_2_28.json" --conan-home "$HOME/.conan2" --output "$PWD/build/conan-tests"
 ashiba prepare python --purpose cpp --conan-home "$HOME/.conan2" --output "$PWD/build/cpp" --offline --stage install
 . ./build/cpp/conanbuild.sh
@@ -102,8 +102,9 @@ isolation restore the pinned binary generation into their own new home and stora
 
 Python build hooks use this same preparation, apply its complete build environment,
 and pass a private toolchain and build directory to scikit-build-core. They do not
-write C++ user presets. An sdist carries the locked shared recipe copies so its build
-needs no `gh` login during the build. Before a release build, an authenticated host
+write C++ user presets. An sdist carries the locked shared recipes as
+`ashiba-recipes/<name>/recipe.tgz` archives with the Conan export and export sources.
+Building from an sdist requires no `gh` login. Before a release build, an authenticated host
 process prepares native dependencies with job-private absolute `CONAN_HOME` and
 `ASHIBA_PACKAGE_STORAGE` paths, an explicit host/build profile pair and `--baseline`.
 Development and Windows release preparation use
@@ -134,14 +135,15 @@ Disable Git's system/global configuration and interactive authentication, and in
 a job-specific config with empty `credential.helper` and `core.askPass` values through
 process-level `GIT_CONFIG_COUNT` / `include.path`. Do not pass gh authentication to the
 build. Prepare an unpacked sdist in a separate new home using its declarations and
-`ashiba-recipes/` with the same platform-specific preparation stages, then build
+`ashiba-recipes/<name>/recipe.tgz` with the same platform-specific preparation stages, then build
 offline without Git credentials. Keep `restore.json`,
 baseline, image/profile/lock, wheel hashes and verification results together.
 `ASHIBA_HOST_PROFILE`, `ASHIBA_BUILD_PROFILE` and `ASHIBA_PACKAGE_STORAGE` select the
 profiles and storage for the preparation and build processes.
 Use writable job directories and remove them after collecting the records.
 
-No step compiles pixtreme: its Conan package unpacks the prebuilt SDK of the Release. The
+The pixtreme Conan package unpacks the prebuilt `cuda-cpu` SDK from the Release on
+Linux and Windows. CUDA remains the default backend. The
 wheel never contains pixtreme: its library needs `libpixtreme.so.3` and finds it in the
 installed `pixtreme` distribution, which must be at least the version whose SDK the build used.
 
@@ -236,7 +238,7 @@ To embed the core in a native library or application, build it from source with
 form of the core, and both forms use `pixtreme_infer::pixtreme_infer`:
 
 ```console
-uv tool install ashiba==0.11.0
+uv tool install ashiba==0.21.0
 ashiba prepare python --purpose test --release --stage all --baseline "$PWD/cpp/conan/baselines/manylinux_2_28.json" --conan-home "$HOME/.conan2" --output "$PWD/build/conan-tests"
 ashiba prepare python --purpose test --conan-home "$HOME/.conan2" --output "$PWD/build/static" --offline --stage install
 . ./build/static/conanbuild.sh
@@ -336,7 +338,7 @@ families retain their declared behavior.
 Architecture modules provide the core's descriptors and callbacks; the common core
 adapter supplies Python model objects. Build modules against the core SDK and
 pixtreme headers compatible with the pixtreme loaded by the process. Core requires
-pixtreme 3.8.0 or later and checks its ABI compatibility at runtime. The core's
+pixtreme 3.11.2 or later and checks its ABI compatibility at runtime. The core's
 architecture table includes `spanv2` and `cda_vsr`; it does not recommend the older
 `span` distribution.
 
