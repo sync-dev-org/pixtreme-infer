@@ -12,7 +12,7 @@ maintained and distributed separately as architecture distributions.
 
 ## Capabilities
 
-The base dependency is `pixtreme>=3.11.2`. Optional capabilities are separated by extra:
+The base dependency is `pixtreme>=3.14.2`. Optional capabilities are separated by extra:
 
 - `verify`: device telemetry (`nvidia-ml-py`) and RGB comparison (NumPy) for the shared
   verification tools. Install with `python -m pip install "pixtreme-infer[verify]"`
@@ -72,7 +72,7 @@ Build and test the standalone SDK from the repository root:
 
 ```console
 uv tool install conan==2.34.0
-uv tool install ashiba==0.21.0
+uv tool install ashiba==0.22.0
 ashiba prepare python --purpose test --release --stage all --baseline "$PWD/cpp/conan/baselines/manylinux_2_28.json" --conan-home "$HOME/.conan2" --output "$PWD/build/conan-tests"
 ashiba prepare python --purpose cpp --conan-home "$HOME/.conan2" --output "$PWD/build/cpp" --offline --stage install
 . ./build/cpp/conanbuild.sh
@@ -238,7 +238,7 @@ To embed the core in a native library or application, build it from source with
 form of the core, and both forms use `pixtreme_infer::pixtreme_infer`:
 
 ```console
-uv tool install ashiba==0.21.0
+uv tool install ashiba==0.22.0
 ashiba prepare python --purpose test --release --stage all --baseline "$PWD/cpp/conan/baselines/manylinux_2_28.json" --conan-home "$HOME/.conan2" --output "$PWD/build/conan-tests"
 ashiba prepare python --purpose test --conan-home "$HOME/.conan2" --output "$PWD/build/static" --offline --stage install
 . ./build/static/conanbuild.sh
@@ -338,7 +338,7 @@ families retain their declared behavior.
 Architecture modules provide the core's descriptors and callbacks; the common core
 adapter supplies Python model objects. Build modules against the core SDK and
 pixtreme headers compatible with the pixtreme loaded by the process. Core requires
-pixtreme 3.11.2 or later and checks its ABI compatibility at runtime. The core's
+pixtreme 3.14.2 or later and checks its ABI compatibility at runtime. The core's
 architecture table includes `spanv2` and `cda_vsr`; it does not recommend the older
 `span` distribution.
 
