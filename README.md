@@ -12,7 +12,7 @@ maintained and distributed separately as architecture distributions.
 
 ## Capabilities
 
-The base dependency is `pixtreme>=3.15.2`. Optional capabilities are separated by extra:
+The base dependency is `pixtreme>=3.16.0`. Optional capabilities are separated by extra:
 
 - `verify`: device telemetry (`nvidia-ml-py`) and RGB comparison (NumPy) for the shared
   verification tools. Install with `python -m pip install "pixtreme-infer[verify]"`
@@ -338,7 +338,7 @@ families retain their declared behavior.
 Architecture modules provide the core's descriptors and callbacks; the common core
 adapter supplies Python model objects. Build modules against the core SDK and
 pixtreme headers compatible with the pixtreme loaded by the process. Core requires
-pixtreme 3.15.2 or later and checks its ABI compatibility at runtime. The core's
+pixtreme 3.16.0 or later and checks its ABI compatibility at runtime. The core's
 architecture table includes `spanv2` and `cda_vsr`; it does not recommend the older
 `span` distribution.
 
